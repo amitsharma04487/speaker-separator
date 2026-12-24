@@ -1,6 +1,6 @@
 import streamlit as st
 import assemblyai as aai
-import subprocess, os, tempfile, io
+import subprocess, os, tempfile
 
 st.title("6 Logo Ki Awaaz Alag Karo")
 api_key = st.text_input("Apni AssemblyAI Key Daalo", type="password")
@@ -16,7 +16,8 @@ if uploaded_file and api_key:
         st.success("Ho Gaya!")
 
         with tempfile.TemporaryDirectory() as tmp:
-            in_path = os.path.join(tmp, "input.mp3")
+            ext = uploaded_file.name.split(".")[-1]
+            in_path = os.path.join(tmp, f"input.{ext}")
             with open(in_path, "wb") as f:
                 f.write(uploaded_file.getvalue())
             speakers = {}
@@ -26,14 +27,14 @@ if uploaded_file and api_key:
             for sp, segs in speakers.items():
                 parts = []
                 for i, (s, e) in enumerate(segs):
-                    p = os.path.join(tmp, f"{sp}_{i}.mp3")
-                    subprocess.run(["ffmpeg", "-y", "-ss", str(s), "-to", str(e), "-i", in_path, "-c", "copy", p], capture_output=True)
+                    p = os.path.join(tmp, f"{sp}_{i}.wav")
+                    subprocess.run(["ffmpeg", "-y", "-ss", str(s), "-to", str(e), "-i", in_path, "-ar", "16000", "-ac", "1", p], capture_output=True)
                     parts.append(p)
                 list_path = os.path.join(tmp, f"{sp}.txt")
                 with open(list_path, "w") as lf:
                     for p in parts:
                         lf.write(f"file '{p}'\n")
                 out_path = os.path.join(tmp, f"{sp}.mp3")
-                subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_path, "-c", "copy", out_path], capture_output=True)
+                subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_path, out_path], capture_output=True)
                 with open(out_path, "rb") as f:
                     st.download_button(f"{sp} Ki Audio Download Karo", f.read(), file_name=f"{sp}.mp3")
