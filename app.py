@@ -3,7 +3,7 @@ import assemblyai as aai
 from pydub import AudioSegment
 import io
 
-st.title("2 Logo Ki Awaaz Alag Karo")
+st.title("6 Logo Ki Awaaz Alag Karo")
 
 api_key = st.text_input("Apni AssemblyAI Key Daalo", type="password")
 uploaded_file = st.file_uploader("Apni Audio File Chuno", type=["mp3", "wav", "m4a"])
@@ -13,33 +13,21 @@ if uploaded_file and api_key:
         st.write("Thoda wait karo, alag ho raha hai...")
         aai.settings.api_key = api_key
         transcriber = aai.Transcriber()
-        config = aai.TranscriptionConfig(speaker_labels=True)
+        config = aai.TranscriptionConfig(speaker_labels=True, speakers_expected=6)
         transcript = transcriber.transcribe(uploaded_file, config=config)
         st.success("Ho Gaya!")
 
+        audio = AudioSegment.from_file(uploaded_file)
+        speakers = {}
         for u in transcript.utterances:
             st.write(f"{u.speaker}: {u.text}")
-
-        st.write("---")
-        st.write("Alag-Alag Audio Download Karo:")
-
-        uploaded_file.seek(0)
-        audio = AudioSegment.from_file(uploaded_file)
-
-        speaker_a = AudioSegment.empty()
-        speaker_b = AudioSegment.empty()
-
-        for u in transcript.utterances:
-            tukda = audio[u.start:u.end]
-            if u.speaker == "A":
-                speaker_a += tukda
+            clip = audio[u.start:u.end]
+            if u.speaker not in speakers:
+                speakers[u.speaker] = clip
             else:
-                speaker_b += tukda
+                speakers[u.speaker] += clip
 
-        buf_a = io.BytesIO()
-        speaker_a.export(buf_a, format="mp3")
-        st.download_button("Speaker A ka Audio Download Karo", buf_a.getvalue(), "Speaker_A.mp3")
-
-        buf_b = io.BytesIO()
-        speaker_b.export(buf_b, format="mp3")
-        st.download_button("Speaker B ka Audio Download Karo", buf_b.getvalue(), "Speaker_B.mp3")
+        for sp, clip in speakers.items():
+            buf = io.BytesIO()
+            clip.export(buf, format="mp3")
+            st.download_button(f"{sp} Ki Audio Download Karo", buf.getvalue(), file_name=f"{sp}.mp3")
