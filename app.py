@@ -4,7 +4,7 @@ import subprocess, os, tempfile, io
 
 st.title("6 Logo Ki Awaaz Alag Karo")
 api_key = st.text_input("Apni AssemblyAI Key Daalo", type="password")
-uploaded_file = st.file_uploader("Apni Audio File Chuno", type=["mp3", "wav", "m4a"])
+uploaded_file = st.file_uploader("Apni Audio / Video File Chuno", type=["mp3", "wav", "m4a", "ogg", "flac", "webm", "mp4", "mov", "aac", "opus", "wma", "aiff"])
 
 if uploaded_file and api_key:
     if st.button("Alag Karo"):
