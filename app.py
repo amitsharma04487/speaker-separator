@@ -1,10 +1,8 @@
 import streamlit as st
 import assemblyai as aai
-from pydub import AudioSegment
-import io
+import subprocess, os, tempfile, io
 
 st.title("6 Logo Ki Awaaz Alag Karo")
-
 api_key = st.text_input("Apni AssemblyAI Key Daalo", type="password")
 uploaded_file = st.file_uploader("Apni Audio File Chuno", type=["mp3", "wav", "m4a"])
 
@@ -17,17 +15,25 @@ if uploaded_file and api_key:
         transcript = transcriber.transcribe(uploaded_file, config=config)
         st.success("Ho Gaya!")
 
-        audio = AudioSegment.from_file(uploaded_file)
-        speakers = {}
-        for u in transcript.utterances:
-            st.write(f"{u.speaker}: {u.text}")
-            clip = audio[u.start:u.end]
-            if u.speaker not in speakers:
-                speakers[u.speaker] = clip
-            else:
-                speakers[u.speaker] += clip
-
-        for sp, clip in speakers.items():
-            buf = io.BytesIO()
-            clip.export(buf, format="mp3")
-            st.download_button(f"{sp} Ki Audio Download Karo", buf.getvalue(), file_name=f"{sp}.mp3")
+        with tempfile.TemporaryDirectory() as tmp:
+            in_path = os.path.join(tmp, "input.mp3")
+            with open(in_path, "wb") as f:
+                f.write(uploaded_file.getvalue())
+            speakers = {}
+            for u in transcript.utterances:
+                st.write(f"{u.speaker}: {u.text}")
+                speakers.setdefault(u.speaker, []).append((u.start/1000, u.end/1000))
+            for sp, segs in speakers.items():
+                parts = []
+                for i, (s, e) in enumerate(segs):
+                    p = os.path.join(tmp, f"{sp}_{i}.mp3")
+                    subprocess.run(["ffmpeg", "-y", "-ss", str(s), "-to", str(e), "-i", in_path, "-c", "copy", p], capture_output=True)
+                    parts.append(p)
+                list_path = os.path.join(tmp, f"{sp}.txt")
+                with open(list_path, "w") as lf:
+                    for p in parts:
+                        lf.write(f"file '{p}'\n")
+                out_path = os.path.join(tmp, f"{sp}.mp3")
+                subprocess.run(["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", list_path, "-c", "copy", out_path], capture_output=True)
+                with open(out_path, "rb") as f:
+                    st.download_button(f"{sp} Ki Audio Download Karo", f.read(), file_name=f"{sp}.mp3")
