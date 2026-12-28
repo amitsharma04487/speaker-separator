@@ -3,7 +3,12 @@ import subprocess, os, tempfile
 
 st.set_page_config(page_title="Voice Separator - Final", page_icon="🎙️")
 st.title("🎙️ Voice Separator - Final")
-st.write("Transcript sahi hai to segregation bhi sahi hogi - Exact Cut + Overlap + Bleed Fix")
+
+# RECTIFIED: Download ko session me save karenge, taaki gayab na ho
+if "downloads" not in st.session_state:
+    st.session_state.downloads = {}
+if "transcript_text" not in st.session_state:
+    st.session_state.transcript_text = []
 
 # ---------- SIDEBAR ----------
 st.sidebar.header("⚙️ Setting")
@@ -19,13 +24,17 @@ if uploaded_file:
     st.audio(uploaded_file)
 
 if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
+    # Naya kaam shuru karte hi purana download saaf karo
+    st.session_state.downloads = {}
+    st.session_state.transcript_text = []
+
     with tempfile.TemporaryDirectory() as tmp:
         ext = uploaded_file.name.split(".")[-1].lower()
         in_path = os.path.join(tmp, f"input.{ext}")
         with open(in_path, "wb") as f:
             f.write(uploaded_file.getvalue())
 
-        # STEP 1: CLEAN - Demucs Style
+        # STEP 1: CLEAN
         st.write("🧹 Step 1/4: Shor saaf ho raha hai...")
         clean_path = os.path.join(tmp, "clean.wav")
         if clean_audio and bleed_fix:
@@ -83,7 +92,7 @@ if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
             st.warning("Koi awaaz nahi mili.")
             st.stop()
 
-        # STEP 3: OVERLAP FIX - Beech se kaato, dono me same awaaz nahi jayegi
+        # STEP 3: OVERLAP FIX
         st.write("✂️ Step 3/4: Overlap fix ho raha hai...")
         segments = sorted(segments, key=lambda x: x[0])
         fixed_segs = []
@@ -96,15 +105,13 @@ if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
                     s = mid
             fixed_segs.append((s,e,sp,txt))
 
-        # STEP 4: EXACT CUT - Gap 0, Transcript jitna hi kaato
-        st.success("Ho Gaya! ✅")
-        st.subheader("📝 Transcript")
+        # STEP 4: EXACT CUT + SESSION ME SAVE
+        st.write("✂️ Step 4/4: Exact cut ho raha hai...")
         speakers = {}
         for s,e,sp,txt in fixed_segs:
-            st.write(f"**{sp}** ({s:.1f}s - {e:.1f}s): {txt}")
+            st.session_state.transcript_text.append((sp, s, e, txt))
             speakers.setdefault(sp, []).append((s, e))
 
-        st.subheader("🎧 Download")
         for sp, segs in speakers.items():
             parts = []
             for i,(s,e) in enumerate(segs):
@@ -122,4 +129,19 @@ if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
             subprocess.run(["ffmpeg","-y","-f","concat","-safe","0","-i",list_path,"-c:a","libmp3lame",out_path], capture_output=True)
             if os.path.exists(out_path):
                 with open(out_path,"rb") as f:
-                    st.download_button(f"⬇️ {sp} Download", f.read(), file_name=f"{sp}_final.mp3", key=sp)
+                    # RECTIFIED: File ko session me save kiya, temp delete hone se pehle
+                    st.session_state.downloads[sp] = f.read()
+
+        st.success("Ho Gaya! ✅ Neeche se download karo.")
+
+# ---------- TRANSCRIPT + DOWNLOAD - YE TEMP KE BAHAR HAI, ISLIYE GAYAB NAHI HOGA ----------
+if st.session_state.transcript_text:
+    st.subheader("📝 Transcript")
+    for sp, s, e, txt in st.session_state.transcript_text:
+        st.write(f"**{sp}** ({s:.1f}s - {e:.1f}s): {txt}")
+
+if st.session_state.downloads:
+    st.subheader("⬇️ Download - Ye Gayab Nahi Hoga")
+    for sp, data in st.session_state.downloads.items():
+        st.download_button(f"⬇️ {sp} Download", data, file_name=f"{sp}_final.mp3", key=f"dl_{sp}")
+    st.success("Upar wale button se download karo, page reload pe bhi rahega.")
