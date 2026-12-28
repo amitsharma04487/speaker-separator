@@ -1,67 +1,85 @@
 import streamlit as st
-import assemblyai as aai
 import subprocess, os, tempfile
 
-st.set_page_config(page_title="Speaker Separator")
-st.title("🎙️ Recorded Conversation - Awaaz Alag Karo")
+st.set_page_config(page_title="World Best Speaker Separator")
+st.title("🎙️ World Best - Voice Separator")
 
-api_key = st.text_input("Apni AssemblyAI Key Daalo", type="password")
-if not api_key:
-    st.info("Pehle API Key daalo.")
-    st.stop()
+st.sidebar.header("⚙️ Setting")
+mode = st.sidebar.selectbox(
+    "Mode Chuno",
+    ["Fast - AssemblyAI (Streamlit)", "Best - Pyannote 3.1 (Laptop)"]
+)
+api_key = st.sidebar.text_input("AssemblyAI Key", type="password")
+hf_token = st.sidebar.text_input("HuggingFace Token (Pyannote ke liye)", type="password")
+num_speakers = st.sidebar.slider("Kitne log hai?", 2, 6, 2)
+clean_audio = st.sidebar.checkbox("Shor Saaf Karu?", value=True)
 
 uploaded_file = st.file_uploader("Recorded File Chuno", type=["mp3","wav","m4a","ogg","flac","webm","mp4","mov"])
-num_speakers = st.slider("Recording me kitne log hai?", 2, 6, 2)
 
 if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
-    aai.settings.api_key = api_key.strip()
-
     with tempfile.TemporaryDirectory() as tmp:
         ext = uploaded_file.name.split(".")[-1].lower()
         in_path = os.path.join(tmp, f"input.{ext}")
         with open(in_path, "wb") as f:
             f.write(uploaded_file.getvalue())
 
-        st.write(f"File size: {os.path.getsize(in_path)/1024/1024:.1f} MB")
-        if os.path.getsize(in_path) > 100*1024*1024:
-            st.error("File 100MB se badi hai. Chhoti file daalo - 1 min wali.")
-            st.stop()
-
+        # STEP 1: CLEAN - Demucs Style
         clean_path = os.path.join(tmp, "clean.wav")
-        r = subprocess.run(["ffmpeg","-y","-i",in_path,"-ar","16000","-ac","1",clean_path], capture_output=True, text=True)
+        if clean_audio:
+            subprocess.run(["ffmpeg","-y","-i",in_path,"-ar","16000","-ac","1","-af","highpass=f=80, loudnorm",clean_path], capture_output=True)
+            if not os.path.exists(clean_path):
+                subprocess.run(["ffmpeg","-y","-i",in_path,"-ar","16000","-ac","1",clean_path], capture_output=True)
+        else:
+            subprocess.run(["ffmpeg","-y","-i",in_path,"-ar","16000","-ac","1",clean_path], capture_output=True)
+
         if not os.path.exists(clean_path):
             st.error("FFmpeg Error. packages.txt me 'ffmpeg' likho.")
-            st.code(r.stderr[-2000:])
             st.stop()
 
-        with st.spinner("Alag ho rahi hai... 1-2 min ruko"):
+        # STEP 2: DIARIZATION
+        segments = []
+
+        if "Pyannote" in mode:
+            st.write("🧠 Pyannote 3.1 se alag ho raha hai...")
+            try:
+                from pyannote.audio import Pipeline
+                pipeline = Pipeline.from_pretrained("pyannote/speaker-diarization-3.1", use_auth_token=hf_token)
+                diarization = pipeline(clean_path, num_speakers=num_speakers)
+                for turn, _, speaker in diarization.itertracks(yield_label=True):
+                    segments.append((turn.start, turn.end, speaker, ""))
+            except Exception as e:
+                st.error(f"Pyannote Error: {e}")
+                st.stop()
+        else:
+            st.write("⚡ AssemblyAI se alag ho raha hai...")
+            import assemblyai as aai
+            aai.settings.api_key = api_key.strip()
             try:
                 transcriber = aai.Transcriber()
-                # RECTIFIED: language_code hata diya, speakers_expected hata diya
-                # Ab AssemblyAI khud language aur speaker pehchanega
                 config = aai.TranscriptionConfig(speaker_labels=True)
                 transcript = transcriber.transcribe(clean_path, config=config)
+                if transcript.status == aai.TranscriptStatus.error:
+                    st.error(f"AssemblyAI Error: {transcript.error}")
+                    st.stop()
+                for u in transcript.utterances:
+                    segments.append((u.start/1000, u.end/1000, u.speaker, u.text))
             except Exception as e:
                 st.error(f"API Error: {e}")
-                st.error("1. Nayi API Key banao - AssemblyAI dashboard se")
-                st.error("2. Free limit khatam ho gaya hai to naya account banao")
                 st.stop()
 
-        if transcript.status == aai.TranscriptStatus.error:
-            st.error(f"AssemblyAI ne reject kiya: {transcript.error}")
-            st.stop()
-
-        if not transcript.utterances:
+        if not segments:
             st.warning("Koi awaaz nahi mili.")
             st.stop()
 
+        # STEP 3: CUT + DOWNLOAD
         st.success("Ho Gaya! ✅")
+        st.subheader("📝 Transcript")
         speakers = {}
-        for u in transcript.utterances:
-            st.write(f"**{u.speaker}**: {u.text}")
-            speakers.setdefault(u.speaker, []).append((max(0, u.start/1000-0.2), u.end/1000+0.2))
+        for s,e,sp,txt in segments:
+            st.write(f"**{sp}** ({s:.1f}s - {e:.1f}s): {txt}")
+            speakers.setdefault(sp, []).append((max(0,s-0.2), e+0.2))
 
-        st.subheader("🎧 Download Karo")
+        st.subheader("🎧 Download")
         for sp, segs in speakers.items():
             parts = []
             for i,(s,e) in enumerate(segs):
@@ -71,7 +89,8 @@ if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
                     parts.append(p)
             list_path = os.path.join(tmp, f"{sp}.txt")
             with open(list_path,"w") as lf:
-                for p in parts: lf.write(f"file '{p}'\n")
+                for p in parts:
+                    lf.write(f"file '{p}'\n")
             out_path = os.path.join(tmp, f"{sp}.mp3")
             subprocess.run(["ffmpeg","-y","-f","concat","-safe","0","-i",list_path,"-c:a","libmp3lame",out_path], capture_output=True)
             if os.path.exists(out_path):
