@@ -1,23 +1,18 @@
 import streamlit as st
 import subprocess, os, tempfile
 
-st.set_page_config(page_title="All In One - Voice Separator", page_icon="🎙️")
-st.title("🎙️ All In One - Voice Separator")
-st.write("Transcript sahi hai to ab segregation bhi sahi hogi - Exact Cut wala code.")
+st.set_page_config(page_title="Voice Separator - Final", page_icon="🎙️")
+st.title("🎙️ Voice Separator - Final")
+st.write("Transcript sahi hai to segregation bhi sahi hogi - Exact Cut + Overlap + Bleed Fix")
 
-# ========== SIDEBAR ==========
+# ---------- SIDEBAR ----------
 st.sidebar.header("⚙️ Setting")
-mode = st.sidebar.selectbox(
-    "Mode Chuno",
-    ["Fast - AssemblyAI (Streamlit ke liye)", "Best - Pyannote 3.1 (Laptop ke liye)"]
-)
+mode = st.sidebar.selectbox("Mode Chuno", ["Fast - AssemblyAI (Streamlit)", "Best - Pyannote 3.1 (Laptop)"])
 api_key = st.sidebar.text_input("AssemblyAI Key", type="password")
 hf_token = st.sidebar.text_input("HuggingFace Token (Pyannote ke liye)", type="password")
-num_speakers = st.sidebar.slider("Recording me kitne log hai?", 2, 6, 2)
-clean_audio = st.sidebar.checkbox("Shor Saaf Karu? (Demucs Style)", value=True)
-bleed_fix = st.sidebar.checkbox("2nd Ki Awaaz Hatao (Bleed Fix)", value=True)
-# RECTIFIED: Gap 0 kar diya - ab extra awaaz nahi jayegi
-gap = 0.0
+num_speakers = st.sidebar.slider("Kitne log hai?", 2, 6, 2)
+clean_audio = st.sidebar.checkbox("Shor Saaf Karu?", value=True)
+bleed_fix = st.sidebar.checkbox("2nd Ki Awaaz Hatao?", value=True)
 
 uploaded_file = st.file_uploader("Recorded File Chuno", type=["mp3","wav","m4a","ogg","flac","webm","mp4","mov"])
 if uploaded_file:
@@ -30,7 +25,7 @@ if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
         with open(in_path, "wb") as f:
             f.write(uploaded_file.getvalue())
 
-        # ========== STEP 1: CLEAN ==========
+        # STEP 1: CLEAN - Demucs Style
         st.write("🧹 Step 1/4: Shor saaf ho raha hai...")
         clean_path = os.path.join(tmp, "clean.wav")
         if clean_audio and bleed_fix:
@@ -48,7 +43,7 @@ if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
             st.error("FFmpeg Error. packages.txt me 'ffmpeg' likho.")
             st.stop()
 
-        # ========== STEP 2: DIARIZATION ==========
+        # STEP 2: DIARIZATION
         segments = []
         if "Pyannote" in mode:
             st.write("🧠 Step 2/4: Pyannote 3.1 se alag ho raha hai...")
@@ -88,7 +83,7 @@ if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
             st.warning("Koi awaaz nahi mili.")
             st.stop()
 
-        # ========== STEP 3: OVERLAP FIX ==========
+        # STEP 3: OVERLAP FIX - Beech se kaato, dono me same awaaz nahi jayegi
         st.write("✂️ Step 3/4: Overlap fix ho raha hai...")
         segments = sorted(segments, key=lambda x: x[0])
         fixed_segs = []
@@ -101,21 +96,19 @@ if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
                     s = mid
             fixed_segs.append((s,e,sp,txt))
 
-        # ========== STEP 4: EXACT CUT - TRANSCRIPT JITNA HI ==========
+        # STEP 4: EXACT CUT - Gap 0, Transcript jitna hi kaato
         st.success("Ho Gaya! ✅")
         st.subheader("📝 Transcript")
         speakers = {}
         for s,e,sp,txt in fixed_segs:
             st.write(f"**{sp}** ({s:.1f}s - {e:.1f}s): {txt}")
-            # RECTIFIED: Gap nahi lagaya, bilkul exact - jitna transcript me hai utna hi
             speakers.setdefault(sp, []).append((s, e))
 
-        st.subheader("🎧 Download - Exact Cut Wala")
+        st.subheader("🎧 Download")
         for sp, segs in speakers.items():
             parts = []
             for i,(s,e) in enumerate(segs):
                 p = os.path.join(tmp, f"{sp}_{i}.wav")
-                # RECTIFIED: -ss pehle, -to baad me, koi extra filter nahi - exact kaatna
                 subprocess.run(["ffmpeg","-y","-ss",str(s),"-to",str(e),"-i",clean_path,"-ar","16000","-ac","1",p], capture_output=True)
                 if os.path.exists(p):
                     parts.append(p)
@@ -125,10 +118,8 @@ if uploaded_file and st.button("🚀 Alag Karo", type="primary"):
             with open(list_path,"w") as lf:
                 for p in parts:
                     lf.write(f"file '{p}'\n")
-            out_path = os.path.join(tmp, f"{sp}_exact.mp3")
+            out_path = os.path.join(tmp, f"{sp}_final.mp3")
             subprocess.run(["ffmpeg","-y","-f","concat","-safe","0","-i",list_path,"-c:a","libmp3lame",out_path], capture_output=True)
             if os.path.exists(out_path):
                 with open(out_path,"rb") as f:
-                    st.download_button(f"⬇️ {sp} Download - Exact Cut", f.read(), file_name=f"{sp}_exact.mp3", key=sp)
-
-        st.info("Ab segregation transcript jitni hi hogi. Agar transcript me SPEAKER_A 0-5s hai, to uski audio bhi sirf 0-5s ki hi hogi, 1 sec bhi zyada nahi.")
+                    st.download_button(f"⬇️ {sp} Download", f.read(), file_name=f"{sp}_final.mp3", key=sp)
